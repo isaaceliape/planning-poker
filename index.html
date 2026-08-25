@@ -114,8 +114,8 @@
         </div>
         <div class="card-grid" id="cards"></div>
         <div style="margin-top:1rem;">
-          <button onclick="revealAll()">Reveal All</button>
-          <button onclick="resetSession()" class="secondary">Reset</button>
+          <button id="revealBtn" onclick="revealAll()">Reveal All</button>
+          <button id="resetBtn" onclick="resetSession()" class="secondary">Reset</button>
         </div>
         <div class="panel hidden" id="revealPanel" style="margin-top:1rem;">
           <b>Revealed:</b>
@@ -197,8 +197,9 @@ function sendState() {
   });
 }
 
-// Reveal all
+// Reveal all — host only
 function revealAll() {
+  if (!isHost) return;
   revealed = true;
   selected.clear();
   fibonacci.forEach((_, i) => selected.add(i));
@@ -208,8 +209,9 @@ function revealAll() {
   sendState();
 }
 
-// Reset
+// Reset — host only
 function resetSession() {
+  if (!isHost) return;
   selected.clear();
   revealed = false;
   sync();
@@ -290,6 +292,11 @@ function showSession() {
   document.getElementById('sessionInfo').textContent = isHost 
     ? `Session code: ${sessionCode} — share with participants`
     : `Session: ${sessionCode}`;
+  // Only host sees Reveal All and Reset buttons
+  if (!isHost) {
+    document.getElementById('revealBtn').classList.add('hidden');
+    document.getElementById('resetBtn').classList.add('hidden');
+  }
   buildCards();
   sync();
 }
