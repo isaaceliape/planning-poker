@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Planning Poker — Collaborative Session</title>
+<style>
+  :root { --bg: #1a1d23; --surface: #22262e; --card: #2a2d3a; --border: #333842; --text:#e4e6ec; --muted:#8b8fa8; --teal:#5cb0c8; --teal-glow:rgba(92,176,200,0.25); --success:#4ade80; --shadow:0 4px 24px rgba(0,0,0,0.4); }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; align-items:center; justify-content:center; padding:2rem; line-height:1.5; }
+  .app { width:100%; max-width:640px; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:2rem; box-shadow:var(--shadow); }
+  h1 { font-size:1.6rem; font-weight:400; letter-spacing:-0.02em; margin-bottom:0.25rem; }
+  .sub { color:var(--muted); font-size:0.85rem; margin-bottom:1.25rem; }
+  .card-grid { display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:1rem; }
+  .card { flex:1 1 160px; min-width:140px; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:1rem; cursor:pointer; transition:transform .12s ease, box-shadow .2s ease; user-select:none; }
+  .card:hover { transform:translateY(-2px); box-shadow:0 8px 32px rgba(0,0,0,0.5); }
+  .card.selected { border-color:var(--teal); box-shadow:0 0 16px var(--teal-glow); }
+  .card-value { font-size:2.2rem; font-weight:700; line-height:1; }
+  .card-label { font-size:0.78rem; color:var(--muted); margin-top:0.25rem; }
+  .card.na { background:#2d2a3a; }
+  .card.na .card-value { font-size:1.4rem; color:var(--muted); }
+  .hidden { display:none !important; }
+  button { background:var(--teal); color:#fff; border:none; padding:.6rem 1.2rem; border-radius:8px; font-size:.9rem; font-weight:600; cursor:pointer; transition:opacity .15s,transform .1s; margin-right:.5rem; }
+  button:hover { opacity:.85; transform:translateY(-1px); }
+  button:active { transform:translateY(0); }
+  button.secondary { background:var(--card); border:1px solid var(--border); color:var(--text); }
+  .panel { background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:8px; padding:.75rem 1rem; margin-top:.75rem; font-size:.85rem; color:var(--muted); }
+  .panel b { color:var(--text); }
+  .status { margin-top:.5rem; font-size:.8rem; color:var(--muted); }
+  .url-box { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:1rem; margin:1rem 0; font-family:monospace; font-size:.85rem; word-break:break-all; max-height:120px; overflow-y:auto; color:var(--teal); }
+  .success { color:var(--success); }
+  .spinner { display:inline-block; width:14px; height:14px; border:2px solid var(--muted); border-top-color:var(--teal); border-radius:50%; animation:spin 0.8s linear infinite; margin-right:0.5rem; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .copy-btn { background:var(--card); border:1px solid var(--border); color:var(--text); padding:.4rem .8rem; border-radius:6px; font-size:.8rem; cursor:pointer; }
+  .copy-btn:hover { border-color:var(--teal); }
+  .copy-btn.copied { background:var(--success); border-color:var(--success); color:#fff; }
+  .input { background:var(--card); border:1px solid var(--border); color:var(--text); padding:.5rem .7rem; border-radius:6px; font-family:inherit; width:100%; font-size:.9rem; margin-bottom:.5rem; }
+  .input::placeholder { color:var(--muted); }
+  .error { color:#f87171; }
+  .participant-item { display:flex; align-items:center; gap:0.5rem; padding:0.25rem 0; }
+  .participant-dot { width:8px; height:8px; background:var(--success); border-radius:50%; }
+  .session-layout { display:flex; gap:1rem; align-items:flex-start; }
+  .session-main { flex:1; min-width:0; }
+  .session-sidebar { width:180px; flex-shrink:0; }
+  .sidebar-card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:0.75rem; }
+  .sidebar-title { font-size:0.75rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.5rem; }
+  .sidebar-user { display:flex; align-items:center; gap:0.5rem; padding:0.25rem 0; font-size:0.85rem; }
+  .sidebar-user.you { color:var(--teal); font-weight:600; }
+  .user-dot { width:8px; height:8px; border-radius:50%; background:var(--success); flex-shrink:0; }
+  .user-dot.you { background:var(--teal); }
+</style>
+</head>
+<body>
+
+<div class="app" id="app">
+  <h1>Planning Poker</h1>
+  <div class="sub" id="subtitle">Collaborative Fibonacci estimation</div>
+
+  <!-- Welcome -->
+  <div id="welcome">
+    <p style="color:var(--muted); font-size:.9rem; margin-bottom:1.25rem;">
+      Create a session and share the invite code with participants. Works across any device!
+    </p>
+    <button onclick="createSession()">Create Session</button>
+    <button onclick="showJoin()" class="secondary">Join Session</button>
+  </div>
+
+  <!-- Host: waiting (shown while session is active before session area) -->
+  <div id="hostPanel" class="hidden">
+    <div class="panel">
+      <b>Session Active</b> <span class="spinner"></span>
+      <p id="hostStatus" style="margin-top:0.5rem;">Waiting for participants...</p>
+    </div>
+    <div style="margin-top:1rem;">
+      <label style="font-size:.8rem; color:var(--muted);">Share this code:</label>
+      <div style="display:flex; gap:0.5rem; align-items:center;">
+        <div id="inviteCode" class="url-box" style="margin:0; flex:1;"></div>
+        <button class="copy-btn" onclick="copyCode()">Copy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Join -->
+  <div id="joinPanel" class="hidden">
+    <div class="panel">
+      <label style="font-size:.85rem;">Enter your name:</label>
+      <input type="text" id="nicknameInput" class="input" placeholder="Your name" style="margin-top:0.5rem;">
+      <label style="font-size:.85rem; margin-top:0.75rem; display:block;">Session code:</label>
+      <input type="text" id="joinCode" class="input" placeholder="e.g., abc-123-def">
+      <button onclick="joinSession()" style="margin-top:0.5rem;">Join</button>
+      <button onclick="hideJoin()" class="secondary" style="margin-top:0.5rem;">Cancel</button>
+    </div>
+    <p id="joinError" class="error" style="margin-top:0.5rem; font-size:.85rem;"></p>
+  </div>
+
+  <!-- Connecting -->
+  <div id="connectingPanel" class="hidden">
+    <div class="panel">
+      <b>Connecting...</b> <span class="spinner"></span>
+      <p id="connectingStatus" style="margin-top:0.5rem;">Establishing connection...</p>
+    </div>
+  </div>
+
+  <!-- Session area -->
+  <div id="sessionArea" class="hidden">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:.5rem;">
+      <h1 style="font-size:1.2rem;">Planning Poker</h1>
+      <span id="roleLabel" style="font-size:.75rem; color:var(--muted);">Host</span>
+    </div>
+    <div class="session-layout">
+      <div class="session-main">
+        <div id="sessionHeader" style="margin-bottom:1rem; padding:.5rem .75rem; background:var(--card); border-radius:6px; font-size:.85rem; color:var(--muted);">
+          <span id="sessionInfo">Connected</span>
+        </div>
+        <div class="card-grid" id="cards"></div>
+        <div style="margin-top:1rem;">
+          <button onclick="revealAll()">Reveal All</button>
+          <button onclick="resetSession()" class="secondary">Reset</button>
+        </div>
+        <div class="panel hidden" id="revealPanel" style="margin-top:1rem;">
+          <b>Revealed:</b>
+          <div id="revealText" style="margin-top:.25rem; color:var(--text); font-size:1.1rem; font-weight:600;"></div>
+        </div>
+        <div style="margin-top:1rem; font-size:.8rem; color:var(--muted);">
+          <span>Selected</span> <b id="sCount" style="color:var(--text);">0</b>
+        </div>
+      </div>
+      <div class="session-sidebar">
+        <div class="sidebar-card">
+          <div class="sidebar-title">Participants <span id="peerCount" style="color:var(--text);">(0)</span></div>
+          <div id="sidebarUsers"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PeerJS -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+<script>
+const fibonacci = ['N/A', 1, 1, 2, 3, 5, 8, 13, 21, 34, 55];
+
+// State
+let peer = null;
+let connections = [];
+let selected = new Set();
+let isHost = false;
+let revealed = false;
+let myId = null;
+let myNickname = null;
+let hostNickname = null; // Host's display name
+let participants = {}; // peerId -> { nickname, connected }
+let sessionCode = null;
+
+// Build cards UI
+function buildCards() {
+  document.getElementById('cards').innerHTML = fibonacci.map((v, i) => {
+    const isNa = v === 'N/A';
+    return `
+    <div class="card ${isNa ? 'na' : ''}" data-i="${i}" onclick="toggle(${i})">
+      <div class="card-value">${isNa ? '?' : v}</div>
+      <div class="card-label">${isNa ? 'Not applicable' : 'points'}</div>
+    </div>
+  `}).join('');
+}
+
+// Toggle card
+function toggle(i) {
+  if (selected.has(i)) selected.delete(i);
+  else selected.add(i);
+  sync();
+  sendState();
+}
+
+// Sync UI
+function sync() {
+  document.querySelectorAll('.card').forEach(el => {
+    el.classList.toggle('selected', selected.has(+el.dataset.i));
+  });
+  document.getElementById('sCount').textContent = selected.size;
+}
+
+// Send state to all
+function sendState() {
+  // Host sends their nickname plus all participant nicknames
+  const msg = JSON.stringify({
+    type: 'state',
+    nickname: myNickname,
+    all: Array.from(selected),
+    revealed: revealed,
+    participants: participants,
+    hostNickname: isHost ? myNickname : null
+  });
+  connections.forEach(conn => {
+    if (conn.open) conn.send(msg);
+  });
+}
+
+// Reveal all
+function revealAll() {
+  revealed = true;
+  selected.clear();
+  fibonacci.forEach((_, i) => selected.add(i));
+  sync();
+  document.getElementById('revealPanel').classList.remove('hidden');
+  document.getElementById('revealText').textContent = fibonacci.filter((_, i) => selected.has(i)).join(', ');
+  sendState();
+}
+
+// Reset
+function resetSession() {
+  selected.clear();
+  revealed = false;
+  sync();
+  document.getElementById('revealPanel').classList.add('hidden');
+  sendState();
+}
+
+// Update participant list UI — sidebar for all users
+function updateParticipantsUI() {
+  const openCount = connections.filter(c => c.open).length;
+  
+  // Build the full user list: host first, then all participants
+  const allUsers = [];
+  
+  if (isHost) {
+    // Host adds themselves
+    allUsers.push({ name: 'Host (You)', isYou: true, isHost: true });
+    // Add all connected participants
+    connections.forEach(c => {
+      if (c.open && participants[c.peer] && participants[c.peer].nickname) {
+        allUsers.push({ name: participants[c.peer].nickname, isYou: false, isHost: false });
+      }
+    });
+  } else {
+    // Participant: add host first
+    allUsers.push({ name: (hostNickname || 'Host') + ' (Host)', isYou: false, isHost: true });
+    // Add all other participants
+    Object.values(participants).forEach(p => {
+      if (p && p.nickname) {
+        const isYou = p.nickname === myNickname;
+        allUsers.push({ name: p.nickname + (isYou ? ' (You)' : ''), isYou, isHost: false });
+      }
+    });
+  }
+  
+  // Update peer count
+  const peerCountEl = document.getElementById('peerCount');
+  if (peerCountEl) {
+    peerCountEl.textContent = '(' + (allUsers.length - (isHost ? 0 : 0)) + ')';
+  }
+  
+  // Render sidebar
+  const sidebarEl = document.getElementById('sidebarUsers');
+  if (sidebarEl) {
+    sidebarEl.innerHTML = allUsers.map(u => `
+      <div class="sidebar-user ${u.isYou ? 'you' : ''}">
+        <span class="user-dot ${u.isYou ? 'you' : ''}"></span>
+        <span>${escapeHtml(u.name)}</span>
+      </div>
+    `).join('');
+  }
+  
+  // Update session info (for connecting screen)
+  if (!isHost) {
+    const sessionInfoEl = document.getElementById('sessionInfo');
+    if (sessionInfoEl) {
+      sessionInfoEl.textContent = 'Session: ' + sessionCode;
+    }
+  }
+}
+
+// Escape HTML to prevent XSS
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// Show session
+function showSession() {
+  document.getElementById('welcome').classList.add('hidden');
+  document.getElementById('hostPanel').classList.add('hidden');
+  document.getElementById('joinPanel').classList.add('hidden');
+  document.getElementById('connectingPanel').classList.add('hidden');
+  document.getElementById('sessionArea').classList.remove('hidden');
+  updateParticipantsUI();
+  document.getElementById('roleLabel').textContent = isHost ? 'Host' : 'Participant';
+  document.getElementById('sessionInfo').textContent = isHost 
+    ? `Session code: ${sessionCode} — share with participants`
+    : `Session: ${sessionCode}`;
+  buildCards();
+  sync();
+}
+
+// Create session (host)
+function createSession() {
+  isHost = true;
+  myNickname = 'Host';
+  sessionCode = generateCode();
+  myId = 'poker-' + sessionCode;
+  
+  // Initialize PeerJS
+  peer = new Peer(myId, { debug: 0 });
+  
+  peer.on('open', (id) => {
+    console.log('Host peer ID:', id);
+    document.getElementById('welcome').classList.add('hidden');
+    document.getElementById('hostPanel').classList.remove('hidden');
+    document.getElementById('inviteCode').textContent = sessionCode;
+    document.getElementById('hostStatus').textContent = 'Share the code above with participants';
+  });
+  
+  peer.on('connection', (conn) => {
+    setupConnection(conn);
+  });
+  
+  peer.on('error', (err) => {
+    console.error('Peer error:', err);
+    if (err.type === 'unavailable-id') {
+      createSession(); // Retry with new code
+    } else {
+      document.getElementById('hostStatus').innerHTML = `<span class="error">Error: ${err.message}</span>`;
+    }
+  });
+  
+  showSession();
+}
+
+// Join session (participant)
+function joinSession() {
+  const code = document.getElementById('joinCode').value.trim().toLowerCase();
+  const nickname = document.getElementById('nicknameInput').value.trim() || 'Anonymous';
+  
+  if (!code) {
+    document.getElementById('joinError').textContent = 'Please enter a session code';
+    return;
+  }
+  
+  isHost = false;
+  myNickname = nickname;
+  sessionCode = code;
+  myId = 'poker-guest-' + Math.random().toString(36).substr(2, 8);
+  const hostId = 'poker-' + code;
+  
+  document.getElementById('joinPanel').classList.add('hidden');
+  document.getElementById('connectingPanel').classList.remove('hidden');
+  document.getElementById('connectingStatus').textContent = `Connecting as ${myNickname}...`;
+  
+  // Initialize PeerJS
+  peer = new Peer(myId, { debug: 0 });
+  
+  peer.on('open', () => {
+    const conn = peer.connect(hostId, { reliable: true });
+    
+    conn.on('open', () => {
+      // Send join message immediately
+      conn.send(JSON.stringify({ type: 'join', nickname: myNickname }));
+      // Now setup the connection
+      setupConnection(conn);
+      document.getElementById('connectingStatus').textContent = `Connected as ${myNickname}!`;
+      setTimeout(showSession, 500);
+    });
+    
+    conn.on('data', (data) => {
+      try {
+        const msg = JSON.parse(data);
+        handleMessage(msg, conn);
+      } catch(e) {
+        console.error('Parse error:', e);
+      }
+    });
+    
+    conn.on('error', (err) => {
+      document.getElementById('joinError').textContent = 'Connection failed: ' + err.message;
+      document.getElementById('connectingPanel').classList.add('hidden');
+      document.getElementById('joinPanel').classList.remove('hidden');
+    });
+  });
+  
+  peer.on('error', (err) => {
+    console.error('Peer error:', err);
+    if (err.type === 'peer-unavailable') {
+      document.getElementById('joinError').textContent = 'Session not found. Check the code and try again.';
+    } else {
+      document.getElementById('joinError').textContent = 'Error: ' + err.message;
+    }
+    document.getElementById('connectingPanel').classList.add('hidden');
+    document.getElementById('joinPanel').classList.remove('hidden');
+  });
+}
+
+// Setup connection
+function setupConnection(conn) {
+  const peerId = conn.peer;
+  connections.push(conn);
+  
+  conn.on('open', () => {
+    console.log('Connection open with:', peerId);
+    
+    if (isHost) {
+      // Update UI for new participant
+      updateParticipantsUI();
+      // Send current state to new participant
+      sendState();
+    }
+    // For participants, 'open' and 'data' handlers are set up in joinSession
+  });
+  
+  conn.on('data', (data) => {
+    try {
+      const msg = JSON.parse(data);
+      handleMessage(msg, conn);
+    } catch(e) {
+      console.error('Parse error:', e);
+    }
+  });
+  
+  conn.on('close', () => {
+    console.log('Connection closed:', peerId);
+    delete participants[peerId];
+    connections = connections.filter(c => c !== conn);
+    updateParticipantsUI();
+    
+    if (isHost && connections.length === 0) {
+      document.getElementById('hostStatus').textContent = 'Waiting for participants...';
+    }
+    
+    // Broadcast updated participants list to remaining connections
+    if (isHost) {
+      sendState();
+    }
+  });
+  
+  conn.on('error', (err) => {
+    console.error('Connection error:', err);
+  });
+}
+
+// Handle incoming messages
+function handleMessage(msg, conn) {
+  switch(msg.type) {
+    case 'join':
+      // New participant joined
+      participants[conn.peer] = { nickname: msg.nickname, connected: true };
+      updateParticipantsUI();
+      if (isHost) {
+        document.getElementById('hostStatus').innerHTML = `<span class="success">✓ ${escapeHtml(msg.nickname)} connected!</span>`;
+        // Broadcast updated participants to all
+        sendState();
+      }
+      break;
+      
+    case 'state':
+      // Update state from host
+      if (!isHost) {
+        selected = new Set(msg.all);
+        revealed = msg.revealed;
+        participants = msg.participants || {};
+        hostNickname = msg.hostNickname || 'Host';
+        sync();
+        updateParticipantsUI();
+        
+        if (revealed) {
+          document.getElementById('revealPanel').classList.remove('hidden');
+          document.getElementById('revealText').textContent = 
+            fibonacci.filter((_, i) => selected.has(i)).join(', ');
+        }
+      }
+      break;
+      
+    case 'ping':
+      // Respond to ping
+      conn.send(JSON.stringify({ type: 'pong' }));
+      break;
+  }
+}
+
+// Update participant count
+function updateParticipantCount() {
+  const count = connections.filter(c => c.open).length;
+  document.getElementById('peerCount').textContent = count;
+}
+
+// Generate readable code
+function generateCode() {
+  const chars = 'abcdefghjkmnpqrstuvwxyz';
+  let code = '';
+  for (let i = 0; i < 3; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+    if (i < 2) code += '-';
+  }
+  code += Math.floor(Math.random() * 90 + 10);
+  return code;
+}
+
+// Copy code
+function copyCode() {
+  const code = document.getElementById('inviteCode').textContent;
+  navigator.clipboard.writeText(code).then(() => {
+    const btn = document.querySelector('.copy-btn');
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => {
+      btn.textContent = 'Copy';
+      btn.classList.remove('copied');
+    }, 2000);
+  });
+}
+
+// Show/hide join panel
+function showJoin() {
+  document.getElementById('welcome').classList.add('hidden');
+  document.getElementById('joinPanel').classList.remove('hidden');
+  document.getElementById('nicknameInput').value = localStorage.getItem('pokerNickname') || '';
+  document.getElementById('joinCode').value = '';
+  document.getElementById('joinError').textContent = '';
+}
+
+function hideJoin() {
+  document.getElementById('joinPanel').classList.add('hidden');
+  document.getElementById('welcome').classList.remove('hidden');
+}
+
+// Save nickname to localStorage when changed
+document.getElementById('nicknameInput')?.addEventListener('change', (e) => {
+  localStorage.setItem('pokerNickname', e.target.value);
+});
+</script>
+
+</body>
+</html>
